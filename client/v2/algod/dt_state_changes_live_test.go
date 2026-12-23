@@ -21,6 +21,7 @@ import (
 )
 
 // liveStateChangesJSON gets the node's JSON answer to a state changes request.
+// It decodes strictly: a field the models lack is an error.
 func liveStateChangesJSON(t *testing.T, round uint64, query url.Values) models.TxnStateChangesResponse {
 	t.Helper()
 	u := strings.TrimRight(os.Getenv("DT_ALGOD_SERVER"), "/") + fmt.Sprintf("/v2/deltas/%d/txn/state-changes?%s", round, query.Encode())
@@ -34,7 +35,7 @@ func liveStateChangesJSON(t *testing.T, round uint64, query url.Values) models.T
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, res.StatusCode, string(body))
 	var out models.TxnStateChangesResponse
-	require.NoError(t, json.LenientDecode(body, &out))
+	require.NoError(t, json.Decode(body, &out))
 	return out
 }
 

@@ -1,29 +1,43 @@
 package types_test
 
 import (
-	"bytes"
+	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
-func TestFnet6SchemesRoundTrip(t *testing.T) {
-	for _, scheme := range []string{"f5", "ed", "m4", "m6", "m8", "k1", "r1", "ls"} {
-		in := types.SignedTxn{
-			Txn: types.Transaction{Type: types.PaymentTx},
-			PQsig: types.PQSig{
-				Scheme:    types.PQScheme{scheme[0], scheme[1]},
-				PublicKey: bytes.Repeat([]byte{2}, 2592),
-				Signature: bytes.Repeat([]byte{3}, 4627),
-			},
-		}
-		encoded := msgpack.Encode(in)
-		var out types.SignedTxn
-		require.NoError(t, msgpack.Decode(encoded, &out), scheme)
-		require.Equal(t, in, out, scheme)
-		require.Equal(t, encoded, msgpack.Encode(out), scheme)
+// TestFnet6SchemesMatchTheNode reads a transaction signed with each scheme
+// fnet6 enables, and one signed by a LogicSig delegated with k1. dt-algorand's
+// fnet6 branch encoded them, and accepts their signatures under fnet6.
+func TestFnet6SchemesMatchTheNode(t *testing.T) {
+	data, err := os.ReadFile("testdata/dt_sigschemes.json")
+	require.NoError(t, err)
+	var samples []struct {
+		Name    string
+		Stxn    []byte
+		Txid    string
+		Address string
+	}
+	require.NoError(t, json.Unmarshal(data, &samples))
+	require.Len(t, samples, 9)
+	for _, s := range samples {
+		t.Run(s.Name, func(t *testing.T) {
+			var stxn types.SignedTxn
+			require.NoError(t, msgpack.Decode(s.Stxn, &stxn))
+			require.Equal(t, s.Stxn, msgpack.Encode(stxn))
+			require.Equal(t, s.Txid, crypto.GetTxID(stxn.Txn))
+			sig := stxn.PQsig
+			if sig.Blank() {
+				sig = stxn.Lsig.PQsig
+			}
+			require.Equal(t, s.Name[:2], string(sig.Scheme[:]))
+			require.Equal(t, s.Address, crypto.PQAddressFromSig(sig).String())
+		})
 	}
 }
