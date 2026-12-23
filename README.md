@@ -2,13 +2,14 @@
 
 ## go-algorand-sdk for time-travel algod
 
-This is dt-go-algorand-sdk, a fork of [go-algorand-sdk](https://github.com/algorand/go-algorand-sdk) v2.14.0 for a time-travel algod: [dt-algorand](https://github.com/d13co/dt-algorand/tree/dtalgorand), the go-algorand fork run with `EnableTimeTravel: true`, which keeps the state of every round since genesis. It is a drop-in replacement: it keeps the module path `github.com/algorand/go-algorand-sdk/v2`, everything in go-algorand-sdk behaves the same, and the additions are new methods. Its transaction, block and consensus types are exported from dt-algorand, so they match the node's: they lack a few consensus parameters that only upstream's future protocol sets. The main ones, all on the algod client:
+This is dt-go-algorand-sdk, a fork of [go-algorand-sdk](https://github.com/algorand/go-algorand-sdk) v2.14.0, plus its fnet6 protocol, for a time-travel algod: [dt-algorand](https://github.com/d13co/dt-algorand/tree/dtalgorand), the go-algorand fork run with `EnableTimeTravel: true`, which keeps the state of every round since genesis. It is a drop-in replacement: it keeps the module path `github.com/algorand/go-algorand-sdk/v2`, everything in go-algorand-sdk behaves the same apart from two renamed consensus parameters, and the additions are new methods and fields. Its transaction, block and consensus types are exported from dt-algorand, so they match the node's: two consensus parameters have the node's names, `EnableSigSchemeFalcon512` and `EnableSigSchemeEd25519`, where go-algorand-sdk has `EnablePQSchemeFalcon512` and `EnablePQSchemeEd25519`. The main ones, all on the algod client:
 
 - **Reads at past rounds**: `.Round(r)` on account, asset, application, box and supply reads, and `GetApplicationBoxesAt`, each checked by the node's `X-Algod-TT-Round` header, so stock algod's answers for its latest round are caught.
 - **History**: `...Versions` methods list the rounds at which an account, asset, application, box, or any of an app's boxes changed, with paging iterators and values; `Rounds(...)` gives each object as of a set of rounds, `Keys()` the state keys each version changed, and `Key()` / `Prefix()` the history of one state key or box map.
 - **Asset holders**: `GetAssetHolders` lists every holder of an asset at a round.
 - **Query**: `Query` runs read-only TEAL calls (one program or deployed app, many calls) at several rounds per request through `POST /v2/query`.
-- **Capabilities and detection**: `Capabilities` (`GET /v2/capabilities`: what the node serves and its limits), `DTFeatures` to tell a dt-algorand node that serves past rounds from stock algod, `SupportsAssetHolders`, and a `DTUnsupportedError` when a node has a feature off, so code can fall back.
+- **State changes of a round**: `GetTxnStateChangesForRound` lists the app state each transaction of a round changed, with values before and after; with `Include`, what each group changed besides (accounts, assets, apps), each program run's budget, the app state each transaction read, and one group's execution traces. Simulate traces can carry the app ID of each state change (`StateChangeAppId`).
+- **Capabilities and detection**: `Capabilities` (`GET /v2/capabilities`: what the node serves and its limits), `DTFeatures` to tell a dt-algorand node that serves past rounds from stock algod, `SupportsAssetHolders`, `SupportsStateChanges`, `SupportsStateChangesInclude`, `SupportsStateChangeAppId`, and a `DTUnsupportedError` when a node has a feature off, so code can fall back.
 - **Retries**: `common.RetryTransport`, an opt-in `http.RoundTripper` that retries busy nodes, rate limits and network errors by the same policy as dt-algosdk, with an `OnWait` callback to tell users.
 - **Errors and headers**: `IsNodeBusy`, `IsTooManyRequests`, `RetryAfter`, `IsTimeLimitExceeded`, `IsHistoryUnavailable` and more; `common.WithResponseInfo`, `ParseEffort` and `ParseTTRound` for response headers such as `X-Algod-Effort`.
 
@@ -19,7 +20,7 @@ See **[DTALGOSDK.md](DTALGOSDK.md)** for the details and examples. Source and is
 Keep your imports, and replace the module in your `go.mod` (pin an exact `v*-dt.*` version):
 
 ```sh
-go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.5.1.1.0
+go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.7.1.2.0
 go mod tidy
 ```
 
