@@ -27,11 +27,11 @@ It targets dt-algorand dt4 (`v5.0.5-dt4`) and later, as dt-algosdk does: older b
 Replace the module in your `go.mod`, keeping your imports:
 
 ```sh
-go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.5.1.1.0
+go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.6.1.2.0
 go mod tidy
 ```
 
-That leaves `go.mod` with your `require github.com/algorand/go-algorand-sdk/v2 ...` and a line `replace github.com/algorand/go-algorand-sdk/v2 => github.com/d13co/dt-go-algorand-sdk/v2 v2.14.0-dt.5.1.1.0`. Your code and every dependency that imports go-algorand-sdk then build against the fork.
+That leaves `go.mod` with your `require github.com/algorand/go-algorand-sdk/v2 ...` and a line `replace github.com/algorand/go-algorand-sdk/v2 => github.com/d13co/dt-go-algorand-sdk/v2 v2.14.0-dt.6.1.2.0`. Your code and every dependency that imports go-algorand-sdk then build against the fork.
 
 What to know about `replace`:
 
