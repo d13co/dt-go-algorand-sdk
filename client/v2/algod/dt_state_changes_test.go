@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"math"
 	"net/http"
+	"os"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/stretchr/testify/assert"
@@ -132,6 +137,96 @@ func TestStateChangesDecodesTheNodesMsgpack(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// TestStateChangesModelsHaveEveryField decodes an answer with every field
+// set, those of dt-algorand v5.1.1-dt6's model types filled by reflection and
+// encoded with its msgpack codec handle. The strict decoder fails on a field
+// the models lack, which the client's lenient one drops.
+func TestStateChangesModelsHaveEveryField(t *testing.T) {
+	encoded, err := os.ReadFile("testdata/dt_state_changes_full.hex")
+	require.NoError(t, err)
+	fixture, err := hex.DecodeString(strings.TrimSpace(string(encoded)))
+	require.NoError(t, err)
+	var res models.TxnStateChangesResponse
+	require.NoError(t, msgpack.Decode(fixture, &res))
+	assertEveryFieldSet(t, reflect.ValueOf(res), "TxnStateChangesResponse")
+
+	// The fixture's integers don't fit in 32 bits, or in an int64.
+	assert.Greater(t, res.Txns[0].Changes[0].After.Uint, uint64(math.MaxInt64))
+	app := res.Groups[0].Apps[0]
+	assert.NotEqual(t, app.Before.SizeSponsor, app.After.SizeSponsor)
+	assert.True(t, app.After.ForeignBoxReads)
+	assert.True(t, app.After.FamilyBoxAccess)
+}
+
+var wordStart = regexp.MustCompile("([a-z])([A-Z])")
+
+// assertEveryFieldSet checks that no field under v is zero, and that each is
+// read from the wire name its Go name spells.
+func assertEveryFieldSet(t *testing.T, v reflect.Value, path string) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.Pointer:
+		if assert.False(t, v.IsNil(), path) {
+			assertEveryFieldSet(t, v.Elem(), path)
+		}
+	case reflect.Slice:
+		if assert.NotZero(t, v.Len(), path) && v.Type().Elem().Kind() != reflect.Uint8 {
+			assertEveryFieldSet(t, v.Index(0), path+"[0]")
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Type().Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			assert.Equal(t, strings.ToLower(wordStart.ReplaceAllString(field.Name, "$1-$2")), name, "%s.%s", path, field.Name)
+			// The fixture's inner trace has none of its own, and only the
+			// indexer sends the rounds and Deleted of the models it shares.
+			if field.Name != "InnerTrace" && field.Name != "Deleted" && !strings.HasSuffix(field.Name, "AtRound") {
+				assertEveryFieldSet(t, v.Field(i), path+"."+field.Name)
+			}
+		}
+	default:
+		assert.False(t, v.IsZero(), path)
+	}
+}
+
+// An app whose box access flags or size sponsor are all that changed.
+func TestStateChangesShowEveryAppParam(t *testing.T) {
+	c, _ := newStub(t, func(w http.ResponseWriter, r *http.Request) {
+		program := func(more map[string]interface{}) map[string]interface{} {
+			params := map[string]interface{}{"approval-program": []byte{1}, "clear-state-program": []byte{1}, "creator": "C"}
+			for k, v := range more {
+				params[k] = v
+			}
+			return params
+		}
+		var apps []interface{}
+		for _, after := range []map[string]interface{}{{"size-sponsor": "S"}, {"foreign-box-reads": true}, {"family-box-access": true}} {
+			apps = append(apps, map[string]interface{}{"app-id": 5, "before": program(nil), "after": program(after)})
+		}
+		replyMsgpack(w, 200, map[string]interface{}{"round": 5, "fee-sink": "F", "txns": []interface{}{},
+			"groups": []interface{}{map[string]interface{}{"first": 0, "count": 1, "txids": []string{txidA}, "apps": apps}}})
+	})
+	res, err := c.GetTxnStateChangesForRound(5).Include(IncludeApps).Do(context.Background())
+	require.NoError(t, err)
+	apps := res.Groups[0].Apps
+	require.Len(t, apps, 3)
+	for _, app := range apps {
+		assert.NotEqual(t, app.Before, app.After)
+	}
+	assert.Equal(t, "S", apps[0].After.SizeSponsor)
+	assert.True(t, apps[1].After.ForeignBoxReads)
+	assert.True(t, apps[2].After.FamilyBoxAccess)
+}
+
+func TestStateChangesSendsHeaders(t *testing.T) {
+	c, s := newStub(t, func(w http.ResponseWriter, r *http.Request) {
+		replyMsgpack(w, 200, models.TxnStateChangesResponse{Round: 5})
+	})
+	_, err := c.GetTxnStateChangesForRound(5).Do(context.Background(), &common.Header{Key: "X-Test", Value: "1"})
+	require.NoError(t, err)
+	assert.Equal(t, "1", s.requests[0].Header.Get("X-Test"))
+}
+
 func TestStateChangesQueryStrings(t *testing.T) {
 	var got []string
 	c, _ := newStub(t, func(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +249,7 @@ func TestStateChangesQueryStrings(t *testing.T) {
 	do(c.GetTxnStateChangesForRound(5).Include(IncludeBudget).Full().Trace(txidA))
 	do(c.GetTxnStateChangesForRound(5).Include(IncludeReads, IncludeAccounts, IncludeReads))
 	do(c.GetTxnStateChangesForRound(5).Txids([]string{txidA}).Trace(txidA))
+	do(c.GetTxnStateChangesForRound(5).Txid("234567" + txidA[6:]))
 	assert.Equal(t, []string{
 		"format=msgpack",
 		"app=7&format=msgpack&txids=" + txidA + "%2C" + txidB,
@@ -161,6 +257,7 @@ func TestStateChangesQueryStrings(t *testing.T) {
 		"format=msgpack&include=accounts%2Cassets%2Capps%2Cbudget%2Ctrace&txid=" + txidA,
 		"format=msgpack&include=accounts%2Creads",
 		"format=msgpack&include=trace&txid=" + txidA + "&txids=" + txidA,
+		"format=msgpack&txid=234567" + txidA[6:],
 	}, got)
 }
 
@@ -171,6 +268,7 @@ func TestStateChangesRejectedBeforeSending(t *testing.T) {
 		"empty txids":       c.GetTxnStateChangesForRound(5).Txids(nil),
 		"bad txids":         c.GetTxnStateChangesForRound(5).Txids([]string{txidA, "nope"}),
 		"bad txid":          c.GetTxnStateChangesForRound(5).Txid("lower" + txidA[5:]),
+		"short txid":        c.GetTxnStateChangesForRound(5).Txid(txidA[1:]),
 		"empty include":     c.GetTxnStateChangesForRound(5).Include(),
 		"unknown include":   c.GetTxnStateChangesForRound(5).Include("everything"),
 		"trace without txn": c.GetTxnStateChangesForRound(5).Include(IncludeTrace),
@@ -241,8 +339,10 @@ func TestStateChangesChecksTheAnswer(t *testing.T) {
 	assert.Contains(t, err.Error(), "round 6")
 
 	// A node that ignored include sends no fee sink, or no traces.
-	_, err = answer(models.TxnStateChangesResponse{Round: 5}).GetTxnStateChangesForRound(5).Full().Do(ctx)
-	assert.True(t, errors.Is(err, ErrDTUnsupported))
+	for _, include := range []StateChangesInclude{IncludeAccounts, IncludeAssets, IncludeApps} {
+		_, err = answer(models.TxnStateChangesResponse{Round: 5}).GetTxnStateChangesForRound(5).Include(include).Do(ctx)
+		assert.True(t, errors.Is(err, ErrDTUnsupported), include)
+	}
 	_, err = answer(models.TxnStateChangesResponse{Round: 5, FeeSink: "F"}).GetTxnStateChangesForRound(5).Trace(txidA).Do(ctx)
 	assert.True(t, errors.Is(err, ErrDTUnsupported))
 	// With only budget and reads, an empty answer is an empty answer.
@@ -258,7 +358,7 @@ func TestStateChangesChecksTheAnswer(t *testing.T) {
 func TestStateChangesHelpers(t *testing.T) {
 	res := models.TxnStateChangesResponse{
 		Txns: []models.TxnStateChanges{
-			{Path: []uint64{0}, Txid: txidA}, {Path: []uint64{1}}, {Path: []uint64{1, 0}}, {Path: []uint64{2}, Txid: txidB},
+			{Path: []uint64{0}, Txid: txidA}, {Path: []uint64{1}}, {Path: []uint64{1, 0}}, {Path: []uint64{2}, Txid: txidB}, {Path: []uint64{3}},
 		},
 		Groups: []models.GroupStateChanges{
 			{First: 0, Count: 1, Txids: []string{txidA}},
@@ -268,13 +368,16 @@ func TestStateChangesHelpers(t *testing.T) {
 			{Path: []uint64{2}, Txid: txidB, Kind: "logic-sig"},
 			{Path: []uint64{2}, Txid: txidB, Kind: "approval"},
 			{Path: []uint64{2, 0}, Kind: "approval"},
+			{Path: []uint64{2, 1}, Kind: "clear"},
+			{Path: []uint64{2, 1, 0}, Kind: "approval"},
 		},
 	}
 	g, ok := res.GroupOf(txidB)
 	require.True(t, ok)
 	assert.EqualValues(t, 1, g.First)
-	_, ok = res.GroupOf("none")
+	none, ok := res.GroupOf("none")
 	assert.False(t, ok)
+	assert.Empty(t, res.TxnsOf(none))
 	var paths [][]uint64
 	for _, txn := range res.TxnsOf(g) {
 		paths = append(paths, txn.Path)
@@ -282,13 +385,13 @@ func TestStateChangesHelpers(t *testing.T) {
 	assert.Equal(t, [][]uint64{{1}, {1, 0}, {2}}, paths)
 
 	without := g.WithoutFeeSink("F")
-	assert.Len(t, without.Accounts, 1)
-	assert.Len(t, g.Accounts, 2, "the group itself is not modified")
+	assert.Equal(t, []models.AccountStateChange{{Address: "A"}}, without.Accounts)
+	assert.Equal(t, []models.AccountStateChange{{Address: "F"}, {Address: "A"}}, g.Accounts, "the group itself is not modified")
 
 	own := res.BudgetOf(txidB)
 	require.Len(t, own, 2)
 	assert.Equal(t, "logic-sig", own[0].Kind)
-	assert.Len(t, res.BudgetOfPath([]uint64{2, 0}), 1)
+	assert.Equal(t, []models.ProgramBudget{{Path: []uint64{2, 1}, Kind: "clear"}}, res.BudgetOfPath([]uint64{2, 1}))
 }
 
 func TestSupportsStateChanges(t *testing.T) {
@@ -314,6 +417,8 @@ func TestSupportsStateChanges(t *testing.T) {
 	ok, _ = noDev.SupportsStateChanges(ctx)
 	assert.True(t, ok)
 	ok, _ = noDev.SupportsStateChangesInclude(ctx, IncludeTrace)
+	assert.False(t, ok)
+	ok, _ = noDev.SupportsStateChangesInclude(ctx, IncludeAccounts, IncludeTrace)
 	assert.False(t, ok)
 	ok, _ = noDev.SupportsStateChangesInclude(ctx)
 	assert.True(t, ok)

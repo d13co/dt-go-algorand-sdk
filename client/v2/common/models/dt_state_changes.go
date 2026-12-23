@@ -170,7 +170,8 @@ type AccountState struct {
 	// IncentiveEligible is whether it can receive block incentives.
 	IncentiveEligible bool `json:"incentive-eligible,omitempty"`
 
-	// LastHeartbeat is the round of its last heartbeat.
+	// LastHeartbeat is the round it last went online, or renewed its online
+	// status.
 	LastHeartbeat uint64 `json:"last-heartbeat,omitempty"`
 
 	// LastProposed is the round it last proposed a block.
@@ -197,10 +198,12 @@ type AccountState struct {
 	// TotalAssetsOptedIn is the number of assets it opted into.
 	TotalAssetsOptedIn uint64 `json:"total-assets-opted-in"`
 
-	// TotalBoxBytes is the bytes of the boxes of the applications it created.
+	// TotalBoxBytes is the bytes of its application's boxes, names and values:
+	// only an application's own account has any, not its creator's.
 	TotalBoxBytes uint64 `json:"total-box-bytes,omitempty"`
 
-	// TotalBoxes is the number of boxes of the applications it created.
+	// TotalBoxes is the number of its application's boxes: only an
+	// application's own account has any, not its creator's.
 	TotalBoxes uint64 `json:"total-boxes,omitempty"`
 
 	// TotalCreatedApps is the number of applications it created.
@@ -239,7 +242,7 @@ type AssetParamsChange struct {
 }
 
 // AppParamsChange is a change of an application's params other than its global
-// state: programs, schemas, extra pages or version.
+// state: programs, schemas, extra pages, version, size sponsor or box access.
 type AppParamsChange struct {
 	// After is the params after the group, without GlobalState; nil when the
 	// group deleted it.
@@ -318,8 +321,10 @@ type TxnStateReads struct {
 }
 
 // AppStateRead is a global, local state or box key a transaction read with
-// app_global_get(_ex), app_local_get(_ex), box_get, box_extract or box_len. A
-// key the transaction wrote before reading it shows the value it wrote.
+// app_global_get(_ex), app_local_get(_ex), box_get, box_extract, box_len, or
+// app_box_get, app_box_extract or app_box_len, which read another
+// application's boxes. A key the transaction wrote before reading it shows the
+// value it wrote.
 type AppStateRead struct {
 	// Account is the account of a local state.
 	Account string `json:"account,omitempty"`
@@ -401,8 +406,12 @@ func (r *TxnStateChangesResponse) GroupOf(txid string) (*GroupStateChanges, bool
 }
 
 // TxnsOf returns the Txns entries of a group's transactions, top-level and
-// inner, in execution order.
+// inner, in execution order; none for a nil group, as GroupOf returns when no
+// group matches.
 func (r *TxnStateChangesResponse) TxnsOf(g *GroupStateChanges) []TxnStateChanges {
+	if g == nil {
+		return nil
+	}
 	var txns []TxnStateChanges
 	for _, t := range r.Txns {
 		if len(t.Path) > 0 && t.Path[0] >= g.First && t.Path[0]-g.First < g.Count {
