@@ -20,7 +20,7 @@ See **[DTALGOSDK.md](DTALGOSDK.md)** for the details and examples. Source and is
 Keep your imports, and replace the module in your `go.mod` (pin an exact `v*-dt.*` version):
 
 ```sh
-go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.6.1.2.0
+go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.7.1.2.0
 go mod tidy
 ```
 

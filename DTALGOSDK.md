@@ -4,7 +4,7 @@ dt-go-algorand-sdk is go-algorand-sdk for [dt-algorand](https://github.com/d13co
 
 It is a drop-in replacement. It keeps the module path `github.com/algorand/go-algorand-sdk/v2`, and every upstream method, type, wire format and error stays as it is, except for two renamed consensus parameters and a check of `consensus.json` files (see [Versions of this module](#versions-of-this-module)). The fork only adds methods, types and helpers, in `dt_*.go` files next to upstream's, plus five fields of upstream's generated models (see [Developing](#developing)).
 
-It targets dt-algorand dt4 (`v5.0.5-dt4`) and later, as dt-algosdk does: older builds, which lack the capabilities endpoint, some versions options or the `X-Algod-TT-Round` header, are not supported. The state changes of a round and simulate's `StateChangeAppId` need dt6 (`v5.1.1-dt6`). Reads at a round tell stock algod by its answers; to choose a code path beforehand, use [`DTFeatures`](#capabilities-and-detecting-the-node).
+It targets dt-algorand dt4 (`v5.0.5-dt4`) and later, as dt-algosdk does: older builds, which lack the capabilities endpoint, some versions options or the `X-Algod-TT-Round` header, are not supported. The state changes of a round and simulate's `StateChangeAppId` need dt6 (`v5.1.1-dt6`), and the fnet6 protocol needs dt7 (`v5.2.0-dt7`). Reads at a round tell stock algod by its answers; to choose a code path beforehand, use [`DTFeatures`](#capabilities-and-detecting-the-node).
 
 - [Installing](#installing)
 - [Reads at past rounds](#reads-at-past-rounds)
@@ -27,11 +27,11 @@ It targets dt-algorand dt4 (`v5.0.5-dt4`) and later, as dt-algosdk does: older b
 Replace the module in your `go.mod`, keeping your imports:
 
 ```sh
-go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.6.1.2.0
+go mod edit -replace=github.com/algorand/go-algorand-sdk/v2=github.com/d13co/dt-go-algorand-sdk/v2@v2.14.0-dt.7.1.2.0
 go mod tidy
 ```
 
-That leaves `go.mod` with your `require github.com/algorand/go-algorand-sdk/v2 ...` and a line `replace github.com/algorand/go-algorand-sdk/v2 => github.com/d13co/dt-go-algorand-sdk/v2 v2.14.0-dt.6.1.2.0`. Your code and every dependency that imports go-algorand-sdk then build against the fork.
+That leaves `go.mod` with your `require github.com/algorand/go-algorand-sdk/v2 ...` and a line `replace github.com/algorand/go-algorand-sdk/v2 => github.com/d13co/dt-go-algorand-sdk/v2 v2.14.0-dt.7.1.2.0`. Your code and every dependency that imports go-algorand-sdk then build against the fork.
 
 What to know about `replace`:
 
